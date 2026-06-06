@@ -1,0 +1,34 @@
+# We can reuse the backend builder logic since Celery shares the same dependencies
+FROM python:3.11-slim as builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY requirements.txt .
+RUN for i in 1 2 3 4 5; do pip install --default-timeout=1000 --no-cache-dir -r requirements.txt && break || sleep 5; done
+
+# Final stage
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y \
+    libpq5 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+ENV PYTHONPATH=/app
+
+COPY backend/app /app/app
+
+# The command is defined in docker-compose.yml to run the Celery worker
+CMD ["celery", "-A", "app.core.celery_app", "worker", "--loglevel=info"]
